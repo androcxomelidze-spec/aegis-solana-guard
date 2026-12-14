@@ -4,6 +4,8 @@ A free, open-source dependency audit for Solana projects. It checks the Rust pro
 
 Solana teams usually ship two codebases: an on-chain program (`Cargo.lock`) and a client, bot or frontend (`package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`). Aegis Solana Guard reads every lockfile in the repository and asks [OSV.dev](https://osv.dev) about the exact versions you ship. OSV.dev includes RustSec, the GitHub Advisory Database and npm advisories. When a known advisory applies, the guard tells you which version fixes it.
 
+**Not only for Solana.** The audit itself works on any repository that has one of the supported lockfiles: a Node.js or TypeScript app, a Rust crate, a Python project, or a mix of them. Solana is where it is tuned and tested first (see the [Solana roadmap](#roadmap-solana-specific-checks) below), and the Solana-specific checks come on top of the general audit. It is licensed under Apache-2.0, so anyone can use it, change it and ship it, also in commercial projects.
+
 In December 2024, `@solana/web3.js` 1.95.6 and 1.95.7 were published with code that stole private keys. A check like this one flags that kind of version as soon as an advisory exists.
 
 ## Use it as a GitHub Action
