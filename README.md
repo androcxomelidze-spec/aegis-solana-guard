@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: androcxomelidze-spec/aegis-solana-guard@v0
+      - uses: androcxomelidze-spec/aegis-solana-guard@main
 ```
 
 The results appear in the job summary as a table: package, version, where it is used, advisory and fixed version. Advisories at or above `fail-on` also appear as error annotations on the lockfile.
