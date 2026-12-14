@@ -1,0 +1,39 @@
+# Runs the guard against public Solana repositories and publishes what it finds in the job summary.
+# It only reads their lockfiles. Nothing is filed or sent to those projects.
+name: Solana sample audit
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repo:
+          - solana-foundation/anchor
+          - solana-developers/program-examples
+          - solana-labs/solana-program-library
+          - metaplex-foundation/mpl-token-metadata
+          - jito-foundation/jito-solana
+          - solana-foundation/solana-web3.js
+          - anza-xyz/agave
+          - solana-developers/solana-cookbook
+          - coral-xyz/sealevel-attacks
+          - helium/helium-program-library
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          path: target-repo
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Aegis Solana Guard
+        uses: ./
+        with:
+          path: target-repo
+          fail-on: none

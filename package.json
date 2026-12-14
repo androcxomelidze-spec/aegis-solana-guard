@@ -1,0 +1,18 @@
+{
+  "name": "aegis-solana-guard",
+  "version": "0.1.0",
+  "description": "Free, open-source dependency audit for Solana projects: Rust and JavaScript lockfiles checked against OSV.dev, as a GitHub Action and a CLI.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "aegis-solana-guard": "dist/index.js" },
+  "files": ["dist", "action.yml", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/index.js --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "yaml": "^2.8.1" },
+  "devDependencies": { "@types/node": "^22.10.0", "esbuild": "^0.25.0", "tsx": "^4.19.0", "typescript": "^5.7.0" },
+  "keywords": ["solana", "anchor", "security", "dependencies", "osv", "github-action", "supply-chain"]
+}
