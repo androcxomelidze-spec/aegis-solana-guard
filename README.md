@@ -27,7 +27,7 @@ The results appear in the job summary as a table: package, version, where it is 
 | Input | Default | Meaning |
 |---|---|---|
 | `path` | `.` | Folder to scan |
-| `fail-on` | `high` | Fail at `critical`, `high`, `medium` or `low` and above, or `none` to never fail |
+| `fail-on` | `high` | Fail at `critical`, `high`, `medium` or `low` and above, or `none` to never fail. An advisory without a severity label is rated from its CVSS v3 vector; with neither it counts as `medium` |
 | `include-dev` | `false` | Also fail on dev-only packages (tests, build tools). They are always reported. |
 
 Outputs: `findings` (all advisories found) and `failed` (advisories at or above `fail-on`).

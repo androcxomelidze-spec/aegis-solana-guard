@@ -33,7 +33,7 @@ function add(map: Map<string, Dep>, dep: Dep) {
 
 // ---------- npm ----------
 
-type LockEntry = { version?: string; dev?: boolean; link?: boolean; dependencies?: Record<string, LockEntry>; [key: string]: unknown };
+type LockEntry = { version?: string; name?: string; dev?: boolean; link?: boolean; dependencies?: Record<string, LockEntry>; [key: string]: unknown };
 type PackageLock = {
   lockfileVersion?: number;
   packages?: Record<string, LockEntry & { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }>;
@@ -55,17 +55,21 @@ export function parsePackageLock(text: string, file: string): ParsedFile {
     const direct = new Set([...Object.keys(root.dependencies ?? {}), ...Object.keys(root.devDependencies ?? {}), ...Object.keys(root.optionalDependencies ?? {})]);
     for (const [key, entry] of Object.entries(lock.packages)) {
       if (key === '' || !key.includes('node_modules/')) continue;
-      const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+      // an alias ("wrap-ansi-cjs": "npm:wrap-ansi@7") keeps the folder name in the key and the real package in `name`
+      const folder = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+      const name = typeof entry.name === 'string' && entry.name ? entry.name : folder;
       if (!name || entry.link || typeof entry.version !== 'string' || !SEMVERISH.test(entry.version)) {
         skipped += 1;
         continue;
       }
-      add(found, { ecosystem: 'npm', name, version: entry.version, direct: key === `node_modules/${name}` && direct.has(name), dev: Boolean(entry.dev), directKnown: true, file });
+      add(found, { ecosystem: 'npm', name, version: entry.version, direct: key === `node_modules/${folder}` && direct.has(folder), dev: Boolean(entry.dev), directKnown: true, file });
     }
   } else if (lock.dependencies && typeof lock.dependencies === 'object') {
     const walk = (deps: Record<string, LockEntry>, top: boolean) => {
       for (const [name, entry] of Object.entries(deps)) {
-        if (typeof entry.version === 'string' && SEMVERISH.test(entry.version)) add(found, { ecosystem: 'npm', name, version: entry.version, direct: top, dev: Boolean(entry.dev), directKnown: true, file });
+        const alias = typeof entry.version === 'string' ? /^npm:((?:@[^/@]+\/)?[^@]+)@(.+)$/.exec(entry.version) : null; // v1 alias: "npm:wrap-ansi@7.0.0"
+        if (alias && SEMVERISH.test(alias[2])) add(found, { ecosystem: 'npm', name: alias[1], version: alias[2], direct: top, dev: Boolean(entry.dev), directKnown: true, file });
+        else if (typeof entry.version === 'string' && SEMVERISH.test(entry.version)) add(found, { ecosystem: 'npm', name, version: entry.version, direct: top, dev: Boolean(entry.dev), directKnown: true, file });
         else skipped += 1;
         if (entry.dependencies) walk(entry.dependencies, false);
       }
@@ -177,7 +181,16 @@ export function parseYarnLock(text: string, file: string): ParsedFile {
         .split(',')
         .map((spec) => spec.trim().replace(/^"|"$/g, ''))
         .filter((spec) => spec && spec !== '__metadata')
-        .map((spec) => spec.slice(0, spec.indexOf('@', 1) > 0 ? spec.indexOf('@', 1) : spec.length));
+        .map((spec) => {
+          // an alias ("wrap-ansi-cjs@npm:wrap-ansi@^7.0.0") is audited as the real package after "@npm:"
+          const npm = spec.indexOf('@npm:', 1);
+          if (npm > 0) {
+            const target = spec.slice(npm + 5);
+            const at = target.indexOf('@', 1);
+            if (at > 0 && !/^[\d^~<>=*]/.test(target)) return target.slice(0, at);
+          }
+          return spec.slice(0, spec.indexOf('@', 1) > 0 ? spec.indexOf('@', 1) : spec.length);
+        });
       continue;
     }
     const match = raw.match(/^\s+version:?\s+"?([^"\s]+)"?\s*$/);

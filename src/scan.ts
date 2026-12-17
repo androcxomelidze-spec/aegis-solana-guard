@@ -91,5 +91,6 @@ export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'unk
 export function failing(result: ScanResult, failOn: Severity | 'none', includeDev: boolean): Finding[] {
   if (failOn === 'none') return [];
   const min = failOn === 'unknown' ? 0 : severityRank[failOn];
-  return result.findings.filter((f) => (includeDev || !f.dep.dev) && f.advisory.severity !== 'unknown' && severityRank[f.advisory.severity] >= min);
+  // an advisory without any severity counts as medium (its rank), so `fail-on: medium` or lower fails on it instead of never
+  return result.findings.filter((f) => (includeDev || !f.dep.dev) && severityRank[f.advisory.severity] >= min);
 }

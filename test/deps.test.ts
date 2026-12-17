@@ -90,3 +90,16 @@ test('Cargo.lock: registry crates only (the project own crates are not audited);
   assert.equal(parsed.skipped, 1);
 });
 
+
+test('aliases are audited as the real package (npm v1/v3 lockfiles, yarn classic and Berry)', async () => {
+  const { parsePackageLock } = await import('../src/deps.js');
+  const v3 = JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { 'wrap-ansi-cjs': 'npm:wrap-ansi@^7.0.0', lodash: '^4' } }, 'node_modules/wrap-ansi-cjs': { name: 'wrap-ansi', version: '7.0.0' }, 'node_modules/lodash': { version: '4.17.20' } } });
+  const deps = parsePackageLock(v3, 'package-lock.json').deps.map((d) => `${d.name}@${d.version}:${d.direct}`).sort();
+  assert.deepEqual(deps, ['lodash@4.17.20:true', 'wrap-ansi@7.0.0:true']);
+  const v1 = JSON.stringify({ lockfileVersion: 1, dependencies: { 'string-width-cjs': { version: 'npm:string-width@4.2.3' }, '@x/y': { version: 'npm:@scope/real@1.0.0' } } });
+  assert.deepEqual(parsePackageLock(v1, 'package-lock.json').deps.map((d) => `${d.name}@${d.version}`).sort(), ['@scope/real@1.0.0', 'string-width@4.2.3']);
+  const classic = ['"wrap-ansi-cjs@npm:wrap-ansi@^7.0.0":', '  version "7.0.0"', '', 'lodash@^4.17.0:', '  version "4.17.21"'].join('\n');
+  assert.deepEqual(parseYarnLock(classic, 'yarn.lock').deps.map((d) => `${d.name}@${d.version}`).sort(), ['lodash@4.17.21', 'wrap-ansi@7.0.0']);
+  const berry = ['"wrap-ansi-cjs@npm:wrap-ansi@^7.0.0":', '  version: 7.0.0', '', '"lodash@npm:^4.17.21":', '  version: 4.17.21'].join('\n');
+  assert.deepEqual(parseYarnLock(berry, 'yarn.lock').deps.map((d) => `${d.name}@${d.version}`).sort(), ['lodash@4.17.21', 'wrap-ansi@7.0.0']);
+});

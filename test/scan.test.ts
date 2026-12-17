@@ -133,3 +133,15 @@ test('options: action inputs and CLI flags; a bad fail-on is refused', () => {
   assert.ok(cli.root.endsWith('some/dir'));
   assert.throws(() => parseOptions(['--fail-on', 'loud'], {}), /fail-on must be one of/);
 });
+
+test('severity from the CVSS v3 vector when there is no label (RustSec/PyPA); an advisory without any severity counts as medium', async () => {
+  const { cvss3Score } = await import('../src/osv.js');
+  assert.equal(cvss3Score('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), 9.8);
+  assert.equal(cvss3Score('CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:N'), 6.4);
+  assert.equal(cvss3Score('CVSS:4.0/AV:N'), undefined);
+  assert.equal(parseAdvisory({ id: 'RUSTSEC-2026-0001', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }] })?.severity, 'high');
+  assert.equal(parseAdvisory({ id: 'GHSA-x', database_specific: { severity: 'LOW' }, severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }] })?.severity, 'low', 'the label wins');
+  const unknown = { root: '.', files: [], unsupported: [], packages: 1, findings: [{ dep: { ecosystem: 'crates.io', name: 'x', version: '1.0.0', direct: true, dev: false, directKnown: true, file: 'Cargo.lock' }, advisory: { id: 'RUSTSEC-1', aliases: [], summary: '', severity: 'unknown' as const, fixed: {}, url: '' }, fixedIn: [] }] };
+  assert.equal(failing(unknown as never, 'medium', false).length, 1);
+  assert.equal(failing(unknown as never, 'high', false).length, 0);
+});
