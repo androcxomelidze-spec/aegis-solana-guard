@@ -71,7 +71,7 @@ export function cvss3Score(vector: string): number | undefined {
   return roundUp(Math.min(scope ? 1.08 * (impact + exploitability) : impact + exploitability, 10));
 }
 
-const fromScore = (score: number): Severity => (score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : score > 0 ? 'low' : 'unknown');
+const fromScore = (score: number): Severity => (score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : 'low'); // 0.0 ("None") is low, never the unknown=medium rank
 
 /** GitHub's label first; otherwise the CVSS v3 vector (RustSec/PyPA records have no label). */
 function severityOf(raw: RawVuln): Severity {

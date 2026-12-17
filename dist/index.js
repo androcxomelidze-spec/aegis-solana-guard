@@ -7399,7 +7399,7 @@ function cvss3Score(vector) {
   const exploitability = 8.22 * av * ac * pr * ui;
   return roundUp(Math.min(scope ? 1.08 * (impact + exploitability) : impact + exploitability, 10));
 }
-var fromScore = (score) => score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : score > 0 ? "low" : "unknown";
+var fromScore = (score) => score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
 function severityOf(raw) {
   const label = toSeverity(raw.database_specific?.severity);
   if (label !== "unknown") return label;
