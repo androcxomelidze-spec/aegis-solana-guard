@@ -7378,6 +7378,37 @@ function toSeverity(raw) {
   if (value === "LOW") return "low";
   return "unknown";
 }
+var roundUp = (value) => {
+  const int = Math.round(value * 1e5);
+  return int % 1e4 === 0 ? int / 1e5 : (Math.floor(int / 1e4) + 1) / 10;
+};
+function cvss3Score(vector) {
+  if (!/^CVSS:3\.[01]\//.test(vector)) return void 0;
+  const m = Object.fromEntries(vector.split("/").slice(1).map((part) => part.split(":")));
+  const scope = m.S === "C";
+  const av = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }[m.AV];
+  const ac = { L: 0.77, H: 0.44 }[m.AC];
+  const pr = (scope ? { N: 0.85, L: 0.68, H: 0.5 } : { N: 0.85, L: 0.62, H: 0.27 })[m.PR];
+  const ui = { N: 0.85, R: 0.62 }[m.UI];
+  const cia = (k) => ({ H: 0.56, L: 0.22, N: 0 })[m[k]];
+  const [c, i, a] = [cia("C"), cia("I"), cia("A")];
+  if ([av, ac, pr, ui, c, i, a].some((v) => v === void 0) || m.S !== "U" && m.S !== "C") return void 0;
+  const iss = 1 - (1 - c) * (1 - i) * (1 - a);
+  const impact = scope ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 : 6.42 * iss;
+  if (impact <= 0) return 0;
+  const exploitability = 8.22 * av * ac * pr * ui;
+  return roundUp(Math.min(scope ? 1.08 * (impact + exploitability) : impact + exploitability, 10));
+}
+var fromScore = (score) => score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : score > 0 ? "low" : "unknown";
+function severityOf(raw) {
+  const label = toSeverity(raw.database_specific?.severity);
+  if (label !== "unknown") return label;
+  for (const entry of raw.severity ?? []) {
+    const score = entry?.type === "CVSS_V3" && typeof entry.score === "string" ? cvss3Score(entry.score) : void 0;
+    if (score !== void 0) return fromScore(score);
+  }
+  return "unknown";
+}
 function parseAdvisory(raw) {
   if (!raw?.id || raw.withdrawn) return void 0;
   const fixed = {};
@@ -7386,7 +7417,7 @@ function parseAdvisory(raw) {
     for (const range of affected.ranges ?? []) for (const event of range.events ?? []) if (event.fixed) (fixed[key] ??= []).push(event.fixed);
   }
   const summary = (raw.summary || raw.details || "").replace(/\s+/g, " ").trim().slice(0, 160);
-  return { id: raw.id, aliases: (raw.aliases ?? []).slice(0, 6), summary, severity: toSeverity(raw.database_specific?.severity), fixed, url: `https://osv.dev/${raw.id}` };
+  return { id: raw.id, aliases: (raw.aliases ?? []).slice(0, 6), summary, severity: severityOf(raw), fixed, url: `https://osv.dev/${raw.id}` };
 }
 var OsvClient = class {
   constructor(fetchFn = fetch) {
@@ -7491,17 +7522,20 @@ function parsePackageLock(text2, file) {
     const direct = /* @__PURE__ */ new Set([...Object.keys(root.dependencies ?? {}), ...Object.keys(root.devDependencies ?? {}), ...Object.keys(root.optionalDependencies ?? {})]);
     for (const [key, entry] of Object.entries(lock.packages)) {
       if (key === "" || !key.includes("node_modules/")) continue;
-      const name = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+      const folder = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+      const name = typeof entry.name === "string" && entry.name ? entry.name : folder;
       if (!name || entry.link || typeof entry.version !== "string" || !SEMVERISH.test(entry.version)) {
         skipped += 1;
         continue;
       }
-      add(found, { ecosystem: "npm", name, version: entry.version, direct: key === `node_modules/${name}` && direct.has(name), dev: Boolean(entry.dev), directKnown: true, file });
+      add(found, { ecosystem: "npm", name, version: entry.version, direct: key === `node_modules/${folder}` && direct.has(folder), dev: Boolean(entry.dev), directKnown: true, file });
     }
   } else if (lock.dependencies && typeof lock.dependencies === "object") {
     const walk = (deps, top) => {
       for (const [name, entry] of Object.entries(deps)) {
-        if (typeof entry.version === "string" && SEMVERISH.test(entry.version)) add(found, { ecosystem: "npm", name, version: entry.version, direct: top, dev: Boolean(entry.dev), directKnown: true, file });
+        const alias = typeof entry.version === "string" ? /^npm:((?:@[^/@]+\/)?[^@]+)@(.+)$/.exec(entry.version) : null;
+        if (alias && SEMVERISH.test(alias[2])) add(found, { ecosystem: "npm", name: alias[1], version: alias[2], direct: top, dev: Boolean(entry.dev), directKnown: true, file });
+        else if (typeof entry.version === "string" && SEMVERISH.test(entry.version)) add(found, { ecosystem: "npm", name, version: entry.version, direct: top, dev: Boolean(entry.dev), directKnown: true, file });
         else skipped += 1;
         if (entry.dependencies) walk(entry.dependencies, false);
       }
@@ -7585,7 +7619,15 @@ function parseYarnLock(text2, file) {
   for (const raw of text2.split(/\r?\n/)) {
     if (!raw || raw.startsWith("#")) continue;
     if (!/^\s/.test(raw)) {
-      names = raw.replace(/:$/, "").split(",").map((spec) => spec.trim().replace(/^"|"$/g, "")).filter((spec) => spec && spec !== "__metadata").map((spec) => spec.slice(0, spec.indexOf("@", 1) > 0 ? spec.indexOf("@", 1) : spec.length));
+      names = raw.replace(/:$/, "").split(",").map((spec) => spec.trim().replace(/^"|"$/g, "")).filter((spec) => spec && spec !== "__metadata").map((spec) => {
+        const npm = spec.indexOf("@npm:", 1);
+        if (npm > 0) {
+          const target = spec.slice(npm + 5);
+          const at = target.indexOf("@", 1);
+          if (at > 0 && !/^[\d^~<>=*]/.test(target)) return target.slice(0, at);
+        }
+        return spec.slice(0, spec.indexOf("@", 1) > 0 ? spec.indexOf("@", 1) : spec.length);
+      });
       continue;
     }
     const match = raw.match(/^\s+version:?\s+"?([^"\s]+)"?\s*$/);
@@ -7771,7 +7813,7 @@ var SEVERITIES = ["critical", "high", "medium", "low", "unknown"];
 function failing(result, failOn, includeDev) {
   if (failOn === "none") return [];
   const min = failOn === "unknown" ? 0 : severityRank[failOn];
-  return result.findings.filter((f) => (includeDev || !f.dep.dev) && f.advisory.severity !== "unknown" && severityRank[f.advisory.severity] >= min);
+  return result.findings.filter((f) => (includeDev || !f.dep.dev) && severityRank[f.advisory.severity] >= min);
 }
 
 // src/main.ts

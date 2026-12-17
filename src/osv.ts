@@ -43,8 +43,46 @@ type RawVuln = {
   aliases?: string[];
   withdrawn?: string;
   database_specific?: { severity?: string };
+  severity?: Array<{ type?: string; score?: string }>;
   affected?: Array<{ package?: { name?: string; ecosystem?: string }; ranges?: Array<{ events?: Array<{ fixed?: string }> }> }>;
 };
+
+const roundUp = (value: number) => {
+  const int = Math.round(value * 100000);
+  return int % 10000 === 0 ? int / 100000 : (Math.floor(int / 10000) + 1) / 10;
+};
+
+/** CVSS v3.x base score of a vector ("CVSS:3.1/AV:N/AC:L/..."), or undefined. RustSec and PyPI advisories carry only this. */
+export function cvss3Score(vector: string): number | undefined {
+  if (!/^CVSS:3\.[01]\//.test(vector)) return undefined;
+  const m = Object.fromEntries(vector.split('/').slice(1).map((part) => part.split(':') as [string, string]));
+  const scope = m.S === 'C';
+  const av = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }[m.AV as 'N'];
+  const ac = { L: 0.77, H: 0.44 }[m.AC as 'L'];
+  const pr = (scope ? { N: 0.85, L: 0.68, H: 0.5 } : { N: 0.85, L: 0.62, H: 0.27 })[m.PR as 'N'];
+  const ui = { N: 0.85, R: 0.62 }[m.UI as 'N'];
+  const cia = (k: string) => ({ H: 0.56, L: 0.22, N: 0 })[m[k] as 'H'];
+  const [c, i, a] = [cia('C'), cia('I'), cia('A')];
+  if ([av, ac, pr, ui, c, i, a].some((v) => v === undefined) || (m.S !== 'U' && m.S !== 'C')) return undefined;
+  const iss = 1 - (1 - c!) * (1 - i!) * (1 - a!);
+  const impact = scope ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 : 6.42 * iss;
+  if (impact <= 0) return 0;
+  const exploitability = 8.22 * av! * ac! * pr! * ui!;
+  return roundUp(Math.min(scope ? 1.08 * (impact + exploitability) : impact + exploitability, 10));
+}
+
+const fromScore = (score: number): Severity => (score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : score > 0 ? 'low' : 'unknown');
+
+/** GitHub's label first; otherwise the CVSS v3 vector (RustSec/PyPA records have no label). */
+function severityOf(raw: RawVuln): Severity {
+  const label = toSeverity(raw.database_specific?.severity);
+  if (label !== 'unknown') return label;
+  for (const entry of raw.severity ?? []) {
+    const score = entry?.type === 'CVSS_V3' && typeof entry.score === 'string' ? cvss3Score(entry.score) : undefined;
+    if (score !== undefined) return fromScore(score);
+  }
+  return 'unknown';
+}
 
 export function parseAdvisory(raw: RawVuln): Advisory | undefined {
   if (!raw?.id || raw.withdrawn) return undefined;
@@ -54,7 +92,7 @@ export function parseAdvisory(raw: RawVuln): Advisory | undefined {
     for (const range of affected.ranges ?? []) for (const event of range.events ?? []) if (event.fixed) (fixed[key] ??= []).push(event.fixed);
   }
   const summary = (raw.summary || raw.details || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  return { id: raw.id, aliases: (raw.aliases ?? []).slice(0, 6), summary, severity: toSeverity(raw.database_specific?.severity), fixed, url: `https://osv.dev/${raw.id}` };
+  return { id: raw.id, aliases: (raw.aliases ?? []).slice(0, 6), summary, severity: severityOf(raw), fixed, url: `https://osv.dev/${raw.id}` };
 }
 
 export class OsvClient implements OsvPort {
